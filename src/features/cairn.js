@@ -1,4 +1,5 @@
 import { maxScore } from "../../frame/cairn-rules.js";
+import { HubError, ok } from "@wavvon/sdk";
 import { displayName, findMember } from "../members.js";
 
 // Cairn is played entirely in the player's frame; all the bot sees is when a
@@ -51,6 +52,59 @@ export function leaderboard(db) {
   return board;
 }
 
+// Rows cleared in one accepted run, and the badge level each one reaches.
+export const BADGE_LEVELS = [
+  [10, "Pebble"],
+  [50, "Cairn"],
+  [150, "Summit"],
+];
+
+/** The badge level (1-based) a run of `lines` rows reaches; 0 for none. */
+export const badgeLevelFor = (lines) => BADGE_LEVELS.filter(([rows]) => lines >= rows).length;
+
+async function cairnBadgeId({ hubUrl, client, store }) {
+  const known = store.get(hubUrl, "cairn.badge");
+  if (known) return known;
+  const def = ok(
+    await client.rest.POST("/badges/programs", {
+      body: {
+        name: "Cairn",
+        icon: "⛰️",
+        description: "Rows cleared in one run of Cairn, the falling-stones puzzle.",
+        declared_rule: BADGE_LEVELS.map(([rows, name]) => `${name}: ${rows} rows in one run`).join(", "),
+        levels: BADGE_LEVELS.map(([, name]) => name),
+      },
+    }),
+  );
+  store.set(hubUrl, "cairn.badge", def.id);
+  return def.id;
+}
+
+/**
+ * Grants the Cairn badge when an accepted run reaches a level the player does
+ * not hold yet. Each grant issues a new certificate, so the bot remembers the
+ * level it gave and never grants the same one twice.
+ */
+export async function promote(ctx, pubkey, lines) {
+  const level = badgeLevelFor(lines);
+  const key = `cairn.badge.level.${pubkey}`;
+  if (level <= Number(ctx.store.get(ctx.hubUrl, key) ?? 0)) return;
+  if (!(await ctx.client.hasCapability("badges.catalogue"))) return;
+  const grant = async () => {
+    const id = await cairnBadgeId(ctx);
+    ok(await ctx.client.rest.POST("/badges/programs/{id}/grant", { params: { path: { id } }, body: { subject: pubkey, level } }));
+  };
+  try {
+    await grant();
+  } catch (e) {
+    // An admin deleted the badge: define it again, once.
+    if (!(e instanceof HubError && e.status === 404)) throw e;
+    ctx.store.delete(ctx.hubUrl, "cairn.badge");
+    await grant();
+  }
+  ctx.store.set(ctx.hubUrl, key, String(level));
+}
+
 const ephemeral = (body) => ({ reply: { body }, ephemeral: true });
 
 function keepOpen(session, channel, ctx) {
@@ -101,6 +155,8 @@ function onFrame({ from, channel_id, data }, { state: session }, ctx) {
     const refused = started === undefined ? "the bot never saw this run start" : implausible(claim, now - started);
     if (refused) return reply({ t: "result", accepted: false, reason: refused, best: board.best(ctx.hubUrl, from) });
     const rank = board.record(ctx.hubUrl, from, claim.score, claim.lines, now);
+    // Without badges.programs the hub refuses with 403; the game goes on either way.
+    promote(ctx, from, claim.lines).catch((e) => console.warn(`Cairn badge for ${from}: ${e.message}`));
     return reply({ t: "result", accepted: true, best: board.best(ctx.hubUrl, from), rank });
   }
   reply({ t: "hello", best: board.best(ctx.hubUrl, from) });

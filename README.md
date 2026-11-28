@@ -64,6 +64,7 @@ Settings are stored per hub, keyed by the hub URL as written in `WAVVON_HUB_URL`
 3. **Grant `apps.register`.** Create a role (for example "Apps") with the
    `apps.register` permission and give it to the bot. Without it the bot logs
    in but cannot register its commands; restart it after granting the role.
+   Add `badges.programs` to the same role for the Cairn badge (below).
 
 A hub only calls webhooks over https on a public address. To try the bot against
 a hub on your own machine, start that hub with
@@ -107,6 +108,14 @@ can send any score. The bot checks what it can: that it saw the run start,
 that the score is one the rules can produce from that many rows, and that the
 rows could have been cleared in the time between start and finish. That stops
 an impossible score, not a patient forger. Treat the leaderboard as a toy.
+
+**The Cairn badge.** On a hub with the badge catalogue, the bot defines its
+own badge, Cairn, with three levels: Pebble, Cairn and Summit for 10, 50 and
+150 rows in one accepted run. A player who reaches a new level gets it, and it
+shows in the hub's badge catalogue and on their profile. This needs the
+`badges.programs` permission on the bot's role; without it the game plays the
+same and the bot logs why it could not grant the badge. The same plausibility
+checks guard it, so it is a toy too.
 
 ### Loam
 

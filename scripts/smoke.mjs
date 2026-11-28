@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { WavvonClient, ok } from "@wavvon/sdk";
+import { MIN_MS_PER_LINE } from "../src/features/cairn.js";
 
 const hubUrl = process.env.WAVVON_HUB_URL;
 const bot = new WavvonClient({ hubUrl, seed: process.env.WAVVON_SEED });
@@ -176,11 +177,26 @@ async function openFrame(client, stream, channelId = channel.id) {
   const kept = await frame.next((d) => d.t === "result", "verdict on a plausible score");
   assert.deepEqual([kept.accepted, kept.best, kept.rank], [true, 40, 1]);
   console.log("Cairn, 40 points from 3 rows in 1.5 s -> recorded, rank 1");
+
+  // Ten rows reach the badge's first level, granted by the bot after the verdict.
+  frame.send({ t: "start" });
+  await new Promise((r) => setTimeout(r, 10 * MIN_MS_PER_LINE + 300));
+  frame.send({ t: "score", score: 100, lines: 10 });
+  assert.equal((await frame.next((d) => d.t === "result", "verdict on a ten-row run")).accepted, true);
   frame.close();
+  if (await tester.hasCapability("badges.catalogue")) {
+    let badge;
+    for (let i = 0; i < 20 && !badge?.holders?.[1]; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      badge = ok(await tester.rest.GET("/badges/defs")).find((d) => d.name === "Cairn" && d.program_pubkey === botKey);
+    }
+    assert.equal(badge?.holders?.[1], 1, "the Cairn badge's first level has one holder");
+    console.log("Cairn, 10 rows -> badge Cairn, level Pebble, granted");
+  }
 
   await say("/leaderboard", arcade.id);
   const top = await fromBot((m) => /top 10/.test(m.content), "/leaderboard");
-  assert.ok(top.content.includes(`${me.slice(0, 8)}…: **40**`), top.content);
+  assert.ok(top.content.includes(`${me.slice(0, 8)}…: **100**`), top.content);
   console.log(`/leaderboard -> ${top.content.replace(/\n+/g, " / ")}`);
 }
 
