@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { clearPoints, depthFor, maxScore } from "../frame/cairn-rules.js";
-import cairn, { MIN_MS_PER_LINE, implausible, leaderboard } from "../src/features/cairn.js";
+import cairn, { BADGE_LEVELS, MIN_MS_PER_LINE, badgeLevelFor, implausible, leaderboard, promote } from "../src/features/cairn.js";
 import { createRouter } from "../src/router.js";
+
+const A = "aa".repeat(32);
 
 test("clears score by rows at once, gems double their row, depth multiplies", () => {
   assert.equal(clearPoints(1, 0, 0), 10);
@@ -82,4 +84,62 @@ test("a run is recorded only if the bot saw it start, and only once", (t) => {
   router.onMiniAppMessage(msg({ t: "score", score: 300, lines: 15 }), ctx);
   assert.match(sent.at(-1).data.reason, /faster than/);
   assert.equal(leaderboard(ctx.store.db).best("h", "p"), 60);
+});
+
+function badgeCtx({ capable = true, deletedOnce = false } = {}) {
+  const calls = [];
+  const settings = new Map();
+  let defs = 0;
+  let missing = deletedOnce;
+  const reply = (status, data) => ({ data, error: status >= 400 ? "no" : undefined, response: { ok: status < 400, status } });
+  const client = {
+    hasCapability: async () => capable,
+    rest: {
+      POST: async (path, opts) => {
+        calls.push([path, opts]);
+        if (path === "/badges/programs") return reply(201, { id: `def${++defs}` });
+        if (missing) return (missing = false), reply(404);
+        return reply(204);
+      },
+    },
+  };
+  const store = {
+    get: (_hub, k) => settings.get(k),
+    set: (_hub, k, v) => settings.set(k, v),
+    delete: (_hub, k) => settings.delete(k),
+  };
+  if (deletedOnce) settings.set("cairn.badge", "gone");
+  return { ctx: { hubUrl: "h", client, store }, calls };
+}
+
+const grants = (calls) => calls.filter(([p]) => p.endsWith("/grant")).map(([, o]) => [o.params.path.id, o.body.level]);
+
+test("a run's rows decide the badge level", () => {
+  assert.equal(badgeLevelFor(9), 0);
+  assert.equal(badgeLevelFor(10), 1);
+  assert.equal(badgeLevelFor(149), 2);
+  assert.equal(badgeLevelFor(1000), BADGE_LEVELS.length);
+});
+
+test("the badge is defined once and each level granted once", async () => {
+  const { ctx, calls } = badgeCtx();
+  await promote(ctx, A, 5);
+  await promote(ctx, A, 12);
+  await promote(ctx, A, 30);
+  await promote(ctx, A, 60);
+  await promote(ctx, A, 11);
+  assert.equal(calls.filter(([p]) => p === "/badges/programs").length, 1);
+  assert.deepEqual(grants(calls), [["def1", 1], ["def1", 2]]);
+});
+
+test("a deleted badge is defined again", async () => {
+  const { ctx, calls } = badgeCtx({ deletedOnce: true });
+  await promote(ctx, A, 10);
+  assert.deepEqual(grants(calls), [["gone", 1], ["def1", 1]]);
+});
+
+test("no badge where the hub has no catalogue", async () => {
+  const { ctx, calls } = badgeCtx({ capable: false });
+  await promote(ctx, A, 200);
+  assert.equal(calls.length, 0);
 });
