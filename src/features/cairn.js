@@ -31,14 +31,21 @@ export function leaderboard(db) {
   db.exec(
     "CREATE TABLE IF NOT EXISTS cairn_scores (hub TEXT NOT NULL, pubkey TEXT NOT NULL, score INTEGER NOT NULL, lines INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (hub, pubkey))",
   );
+  // Who is no longer a member: their runs stay, off the board, until they come back.
+  db.exec("CREATE TABLE IF NOT EXISTS cairn_hidden (hub TEXT NOT NULL, pubkey TEXT NOT NULL, PRIMARY KEY (hub, pubkey))");
   const best = db.prepare("SELECT score FROM cairn_scores WHERE hub = ? AND pubkey = ?");
   const record = db.prepare(
     `INSERT INTO cairn_scores (hub, pubkey, score, lines, at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (hub, pubkey) DO UPDATE SET score = excluded.score, lines = excluded.lines, at = excluded.at
      WHERE excluded.score > cairn_scores.score`,
   );
-  const rank = db.prepare("SELECT COUNT(*) + 1 AS rank FROM cairn_scores WHERE hub = ? AND score > ?");
-  const top = db.prepare("SELECT pubkey, score, lines FROM cairn_scores WHERE hub = ? ORDER BY score DESC, at ASC LIMIT ?");
+  const shown = "pubkey NOT IN (SELECT pubkey FROM cairn_hidden WHERE hub = s.hub)";
+  const rank = db.prepare(`SELECT COUNT(*) + 1 AS rank FROM cairn_scores s WHERE hub = ? AND score > ? AND ${shown}`);
+  const top = db.prepare(
+    `SELECT pubkey, score, lines FROM cairn_scores s WHERE hub = ? AND ${shown} ORDER BY score DESC, at ASC LIMIT ?`,
+  );
+  const hide = db.prepare("INSERT INTO cairn_hidden (hub, pubkey) VALUES (?, ?) ON CONFLICT DO NOTHING");
+  const unhide = db.prepare("DELETE FROM cairn_hidden WHERE hub = ? AND pubkey = ?");
   board = {
     best: (hub, pubkey) => best.get(hub, pubkey)?.score ?? null,
     /** Keeps the run if it beats the player's best; returns the player's rank by that best. */
@@ -47,6 +54,8 @@ export function leaderboard(db) {
       return rank.get(hub, this.best(hub, pubkey)).rank;
     },
     top: (hub, n = TOP) => top.all(hub, n),
+    hide: (hub, pubkey) => void hide.run(hub, pubkey),
+    unhide: (hub, pubkey) => void unhide.run(hub, pubkey),
   };
   boards.set(db, board);
   return board;
@@ -162,7 +171,19 @@ function onFrame({ from, channel_id, data }, { state: session }, ctx) {
   reply({ t: "hello", best: board.best(ctx.hubUrl, from) });
 }
 
+// Leaving, a kick and a ban look the same here: off the board, scores kept.
+const leave = { handle: (e, { hubUrl, store }) => e.target_pubkey && leaderboard(store.db).hide(hubUrl, e.target_pubkey) };
+
 export default {
+  events: {
+    "member.left": leave,
+    "member.kicked": leave,
+    "member.banned": leave,
+    "member.joined": {
+      capability: "events.member.joined",
+      handle: (e, { hubUrl, store }) => e.target_pubkey && leaderboard(store.db).unhide(hubUrl, e.target_pubkey),
+    },
+  },
   commands: [
     { name: "cairn", description: "Open Cairn, a falling-stones puzzle, in this channel" },
     { name: "leaderboard", description: "This hub's top 10 Cairn scores" },

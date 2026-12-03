@@ -48,7 +48,15 @@ for (const { ctx } of hubs) {
     const stream = client.connect();
     const appId = (await client.login()).canonicalPubkey;
     ctx.miniApp = createMiniApp(stream, appId);
-    stream.onStateChange((s) => console.log(`${hubUrl}: socket ${s}`));
+    stream.onStateChange((s) => {
+      console.log(`${hubUrl}: socket ${s}`);
+      // The hub refused a fresh login: the bot was kicked, banned or removed.
+      // Stop serving that hub; the others carry on.
+      if (s === "closed" && stream.endedBy) {
+        console.warn(`${hubUrl}: no longer a member (${stream.endedBy.status}), stopped`);
+        ctx.miniApp = undefined;
+      }
+    });
     const handle = (what, fn) =>
       Promise.resolve()
         .then(fn)
