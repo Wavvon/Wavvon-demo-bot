@@ -143,3 +143,17 @@ test("no badge where the hub has no catalogue", async () => {
   await promote(ctx, A, 200);
   assert.equal(calls.length, 0);
 });
+
+test("a player who leaves drops off the board and comes back on rejoin", async () => {
+  const db = new DatabaseSync(":memory:");
+  const board = leaderboard(db);
+  board.record("h1", "a", 100, 5, 1);
+  board.record("h1", "b", 300, 9, 2);
+  const router = createRouter([cairn]);
+  const ctx = { hubUrl: "h1", store: { db } };
+  await router.onEvent({ event: "member.banned", target_pubkey: "b" }, ctx);
+  assert.deepEqual(board.top("h1").map((r) => r.pubkey), ["a"]);
+  assert.equal(board.record("h1", "a", 150, 6, 3), 1);
+  await router.onEvent({ event: "member.joined", target_pubkey: "b" }, ctx);
+  assert.deepEqual(board.top("h1").map((r) => r.pubkey), ["b", "a"]);
+});

@@ -7,7 +7,7 @@
  *               for buttons whose custom_id is "<prefix>:<rest>"
  *   events      { [event]: { capability?, handle: (hubEvent, ctx) => void } }
  *               hub-wide events, subscribed to only where the hub advertises
- *               the capability
+ *               the capability; several features may handle one event
  *   routes      { [path]: (request, { config, hubs }) => Response }
  *               HTTP endpoints of the bot's own; `hubs` is every hub's ctx
  *   games       { [game]: (message, session, ctx) => void }
@@ -45,8 +45,7 @@ export function createRouter(features) {
       games.set(game, handler);
     }
     for (const [event, spec] of Object.entries(feature.events ?? {})) {
-      if (events.has(event)) throw new Error(`event "${event}" is handled twice`);
-      events.set(event, spec);
+      events.set(event, [...(events.get(event) ?? []), spec]);
     }
   }
   return {
@@ -55,13 +54,18 @@ export function createRouter(features) {
     /** What this hub can serve, for PUT /me/app/subscriptions. */
     async subscriptions(client) {
       const out = [];
-      for (const [event, spec] of events) {
-        if (!spec.capability || (await client.hasCapability(spec.capability))) out.push({ event });
+      for (const [event, specs] of events) {
+        for (const spec of specs) {
+          if (!spec.capability || (await client.hasCapability(spec.capability))) {
+            out.push({ event });
+            break;
+          }
+        }
       }
       return out;
     },
     onEvent(event, ctx) {
-      return events.get(event.event)?.handle(event, ctx);
+      return Promise.all((events.get(event.event) ?? []).map((spec) => spec.handle(event, ctx)));
     },
     /** A frame's mini_app_message. `from_pubkey` is the hub's word for who sent it. */
     onMiniAppMessage(event, ctx) {
