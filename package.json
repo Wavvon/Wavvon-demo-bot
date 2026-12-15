@@ -14,6 +14,6 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
-    "@wavvon/sdk": "^0.2.0"
+    "@wavvon/sdk": "^0.3.0"
   }
 }
