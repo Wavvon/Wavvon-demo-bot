@@ -10,7 +10,7 @@ use std::time::Duration;
 use audiopus::coder::Decoder;
 use audiopus::{Channels, SampleRate};
 use wavvon_sdk::voice::{Voice, VoiceEvent};
-use wavvon_sdk::{Client, ConnectOptions, Identity};
+use wavvon_sdk::{Client, ConnectOptions, CreateIdentityOptions, Identity};
 
 type Out = Result<(), Box<dyn std::error::Error>>;
 
@@ -220,6 +220,25 @@ fn apply_position(voice: &Voice, zone: &Option<String>, position: &[f64]) {
     }
 }
 
+/// The radio's program identity, kept in a key file: created on the first
+/// run, loaded afterwards. A bare seed key cannot join voice, which carries
+/// the device record and the control chain. Voice needs no home hub, so none
+/// is named.
+fn program_identity(path: &str) -> Result<Identity, Box<dyn std::error::Error>> {
+    match std::fs::read_to_string(path) {
+        Ok(json) => Ok(Identity::load_json(&json)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let identity = Identity::create_program(CreateIdentityOptions {
+                device_label: "radio".into(),
+                ..Default::default()
+            })?;
+            std::fs::write(path, identity.to_json().ok_or("no key file")?)?;
+            Ok(identity)
+        }
+        Err(e) => Err(format!("read {path}: {e}").into()),
+    }
+}
+
 #[tokio::main]
 async fn main() -> Out {
     let env = |k: &str| std::env::var(k).map_err(|_| format!("set {k}"));
@@ -231,7 +250,7 @@ async fn main() -> Out {
         .map(|p| parse_position(&p))
         .transpose()?;
     let zone = std::env::var("RADIO_ZONE").ok();
-    let identity = Identity::from_seed_hex(&env("WAVVON_SEED")?)?;
+    let identity = program_identity(&env("WAVVON_IDENTITY_FILE")?)?;
     let opts = ConnectOptions {
         invite_code: std::env::var("WAVVON_INVITE")
             .ok()

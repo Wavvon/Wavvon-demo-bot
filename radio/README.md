@@ -8,7 +8,7 @@ plays one audio source into it. It is standalone: nothing here talks to the bot.
 ```sh
 cd radio
 WAVVON_HUB_URL=https://hub.example \
-WAVVON_SEED=<64 hex> \
+WAVVON_IDENTITY_FILE=radio.keys.json \
 WAVVON_INVITE=<code, first run only> \
 RADIO_CHANNEL=<voice channel id> \
 RADIO_SOURCE=<tone | path/to/file.opus | https://host/stream.opus> \
@@ -17,7 +17,8 @@ cargo run --release
 
 | Variable | Meaning |
 |---|---|
-| `WAVVON_HUB_URL`, `WAVVON_SEED`, `WAVVON_INVITE` | As for the bot: the radio's own identity, and an invite for its first login. |
+| `WAVVON_HUB_URL`, `WAVVON_INVITE` | As for the bot: the hub, and an invite for the radio's first login. |
+| `WAVVON_IDENTITY_FILE` | The radio's program identity. Created on the first run if the file does not exist, loaded afterwards; it holds private keys, so keep it private. Voice carries the device record and the control chain, so a bare seed cannot join; no home hub is needed. |
 | `RADIO_CHANNEL` | Id of the voice channel to play in. |
 | `RADIO_SOURCE` | `tone` (a 440 Hz sine synthesised at runtime, for smoke tests), an Ogg Opus file (looped), or an `http(s)://` Ogg Opus stream. |
 | `RADIO_POSITION` | Optional `x,y` (or `x,y,z`). If the room has a proximity zone, the radio stands there; a refusal is logged. |
