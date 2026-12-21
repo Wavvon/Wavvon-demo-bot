@@ -8,7 +8,7 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
-wavvon-sdk = { git = "https://github.com/Wavvon/Wavvon-sdk-rust", rev = "34f9c0ef04c796b5c6938497822f44233936805a", features = ["voice-pcm"] }
+wavvon-sdk = { git = "https://github.com/Wavvon/Wavvon-sdk-rust", rev = "f7c58a07d27ab08d000f59e41cc4209bdfff5003", features = ["voice-pcm"] }
 audiopus = "0.2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "time", "fs", "signal", "process"] }
